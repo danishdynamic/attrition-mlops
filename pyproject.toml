@@ -10,9 +10,11 @@ requires-python = ">=3.12"
 dependencies = [
     "dagster>=1.13.35",
     "dagster-webserver>=1.13.35",
-    "pandas>=3.1.2",
+    "evidently>=0.7.23",
+    "pandas>=2.2,<3",
     "pandera[pandas]>=0.37.1",
     "pyarrow>=27.0.0",
+    "scipy>=1.18.1",
 ]
 
 [project.scripts]

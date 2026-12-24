@@ -5,6 +5,7 @@ import pandera.pandas as pa
 from dagster import (
     AssetCheckExecutionContext,
     AssetCheckResult,
+    AssetCheckSeverity,
     AssetExecutionContext,
     Definitions,
     StaticPartitionsDefinition,
@@ -13,15 +14,17 @@ from dagster import (
 )
 
 from attrition_mlops.contract import validate
+from attrition_mlops.drift import evaluate_numeric_drift, save_evidently_report
 
-# Explicitly define all 12 simulated months
 monthly_partitions = StaticPartitionsDefinition([f"2026-{m:02d}" for m in range(1, 13)])
+
+BASELINE_MONTHS = [f"2026-{m:02d}" for m in range(1, 7)]
 
 
 @asset(partitions_def=monthly_partitions)
 def raw_batch(context: AssetExecutionContext) -> pd.DataFrame:
     """Loads a single monthly parquet batch based on the partition key."""
-    month_key = context.partition_key  # e.g., '2026-01'
+    month_key = context.partition_key
     path = pathlib.Path(f"data/raw/{month_key}.parquet")
     df = pd.read_parquet(path)
     context.log.info(f"Loaded {len(df)} rows from {path}")
@@ -46,7 +49,66 @@ def check_raw_batch_contract(
         )
 
 
+@asset(partitions_def=monthly_partitions)
+def validated_batch(
+    context: AssetExecutionContext, raw_batch: pd.DataFrame
+) -> pd.DataFrame:
+    """Enforces schema contract and writes clean Silver parquet data."""
+    clean_df = validate(
+        raw_batch
+    )  # Raises SchemaErrors on 2026-12 and stops downstream
+    silver_path = pathlib.Path(f"data/silver/{context.partition_key}.parquet")
+    silver_path.parent.mkdir(parents=True, exist_ok=True)
+    clean_df.to_parquet(silver_path, index=False)
+    context.log.info(f"Saved validated batch to {silver_path}")
+    return clean_df
+
+
+@asset(partitions_def=monthly_partitions)
+def drift_report(context: AssetExecutionContext, validated_batch: pd.DataFrame) -> dict:
+    """Computes PSI/KS drift against months 01-06 and saves an Evidently HTML report."""
+    month_key = context.partition_key
+    if month_key in BASELINE_MONTHS:
+        context.log.info(f"{month_key} is part of the reference baseline (01-06).")
+        return {"max_psi": 0.0, "drifted_features": [], "feature_metrics": {}}
+
+    ref_dfs = [pd.read_parquet(f"data/raw/{m}.parquet") for m in BASELINE_MONTHS]
+    reference_df = pd.concat(ref_dfs, ignore_index=True)
+
+    summary = evaluate_numeric_drift(reference_df, validated_batch)
+    report_path = pathlib.Path(f"reports/drift/{month_key}.html")
+    save_evidently_report(reference_df, validated_batch, report_path)
+
+    context.log.info(
+        f"Drift check for {month_key}: max_psi={summary['max_psi']}, "
+        f"drifted={summary['drifted_features']}"
+    )
+    return summary
+
+
+@asset_check(asset=drift_report, partitions_def=monthly_partitions)
+def check_batch_drift(
+    context: AssetCheckExecutionContext, drift_report: dict
+) -> AssetCheckResult:
+    """Raises a Dagster warning if any numeric feature exceeds PSI > 0.15."""
+    drifted = drift_report["drifted_features"]
+    max_psi = drift_report["max_psi"]
+    passed = len(drifted) == 0
+
+    return AssetCheckResult(
+        passed=passed,
+        severity=AssetCheckSeverity.WARN,
+        metadata={
+            "max_psi": max_psi,
+            "drifted_features": ", ".join(drifted) if drifted else "None",
+            "overtime_psi": drift_report["feature_metrics"]
+            .get("overtime_hours_per_week", {})
+            .get("psi", 0.0),
+        },
+    )
+
+
 defs = Definitions(
-    assets=[raw_batch],
-    asset_checks=[check_raw_batch_contract],
+    assets=[raw_batch, validated_batch, drift_report],
+    asset_checks=[check_raw_batch_contract, check_batch_drift],
 )
