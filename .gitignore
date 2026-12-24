@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
-# data folder
+# Data & Local MLOps Storage
 data/
-
+.tmp_dagster_home*
+.dagster/
+mlruns/
+mlflow.db

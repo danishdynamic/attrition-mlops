@@ -8,6 +8,8 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "dagster>=1.13.35",
+    "dagster-webserver>=1.13.35",
     "pandas>=3.1.2",
     "pandera[pandas]>=0.37.1",
     "pyarrow>=27.0.0",
@@ -25,3 +27,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+
+[tool.dagster]
+module_name = "attrition_mlops.defs"
