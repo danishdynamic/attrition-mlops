@@ -18,3 +18,7 @@ mlflow.db
 
 # reports
 reports/
+
+# Onnx model files
+*.onnx
+models/
