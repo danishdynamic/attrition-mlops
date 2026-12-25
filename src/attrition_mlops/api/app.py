@@ -26,6 +26,9 @@ MODEL_DIR = pathlib.Path(os.getenv("MODEL_DIR", "models"))
 DB_PATH = pathlib.Path(os.getenv("PREDICTIONS_DB_PATH", "data/predictions.db"))
 TEMPLATES_DIR = pathlib.Path(__file__).parent / "templates"
 
+ORT_SESSION: ort.InferenceSession | None = None
+CHAMPION_META: dict | None = None
+
 
 class EmployeeFeatures(BaseModel):
     age: float = Field(34, ge=18, le=100)
@@ -130,17 +133,18 @@ def fetch_logs(limit: int = 10) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def load_champion():
+def load_champion() -> tuple[ort.InferenceSession, dict]:
     meta = json.loads((MODEL_DIR / "champion_meta.json").read_text())
     onnx_path = meta["onnx_path"].replace("\\", "/")
-    session = ort.InferenceSession(
-        onnx_path, providers=["CPUExecutionProvider"]
-    )
+    session = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
     return session, meta
 
 
-init_db()
-ORT_SESSION, CHAMPION_META = load_champion()
+def get_champion() -> tuple[ort.InferenceSession, dict]:
+    global ORT_SESSION, CHAMPION_META
+    if ORT_SESSION is None or CHAMPION_META is None:
+        ORT_SESSION, CHAMPION_META = load_champion()
+    return ORT_SESSION, CHAMPION_META
 
 
 def run_inference(features: EmployeeFeatures) -> PredictionResponse:
@@ -154,7 +158,8 @@ def run_inference(features: EmployeeFeatures) -> PredictionResponse:
     for col in CATEGORICAL_COLS:
         onnx_inputs[col] = np.array([[str(payload[col])]], dtype=object)
 
-    outputs = ORT_SESSION.run(None, onnx_inputs)
+    session, meta = get_champion()
+    outputs = session.run(None, onnx_inputs)
     prob = round(float(outputs[1][0, 1]), 4)
     risk = "High" if prob >= 0.5 else ("Medium" if prob >= 0.25 else "Low")
     latency_ms = round((time.perf_counter() - start) * 1000, 2)
@@ -168,8 +173,8 @@ def run_inference(features: EmployeeFeatures) -> PredictionResponse:
             "burnout_score": payload["burnout_score"],
             "probability": prob,
             "risk_level": risk,
-            "model_version": CHAMPION_META["version"],
-            "contract_hash": CHAMPION_META["contract_hash"],
+            "model_version": meta["version"],
+            "contract_hash": meta["contract_hash"],
             "latency_ms": latency_ms,
         }
     )
@@ -178,17 +183,18 @@ def run_inference(features: EmployeeFeatures) -> PredictionResponse:
         request_id=req_id,
         attrition_probability=prob,
         risk_level=risk,
-        model_version=CHAMPION_META["version"],
-        contract_hash=CHAMPION_META["contract_hash"],
+        model_version=meta["version"],
+        contract_hash=meta["contract_hash"],
         latency_ms=latency_ms,
     )
 
 
 @get("/")
 async def index() -> Template:
+    _, meta = get_champion()
     return Template(
         template_name="index.html",
-        context={"meta": CHAMPION_META, "logs": fetch_logs(10)},
+        context={"meta": meta, "logs": fetch_logs(10)},
     )
 
 
@@ -207,18 +213,20 @@ async def ui_predict(
 
 @get("/health")
 async def health() -> dict:
+    _, meta = get_champion()
     current_hash = get_contract_hash()
     return {
         "status": "ok",
-        "model_version": CHAMPION_META["version"],
-        "contract_hash": CHAMPION_META["contract_hash"],
-        "contract_in_sync": current_hash == CHAMPION_META["contract_hash"],
+        "model_version": meta["version"],
+        "contract_hash": meta["contract_hash"],
+        "contract_in_sync": current_hash == meta["contract_hash"],
     }
 
 
 @get("/model-info")
 async def model_info() -> dict:
-    return CHAMPION_META
+    _, meta = get_champion()
+    return meta
 
 
 @post("/predict")
@@ -233,6 +241,7 @@ async def recent_logs(limit: int = 10) -> list[dict]:
 
 app = Litestar(
     route_handlers=[index, ui_predict, health, model_info, predict, recent_logs],
+    on_startup=[init_db],
     template_config=TemplateConfig(
         directory=TEMPLATES_DIR,
         engine=JinjaTemplateEngine,
