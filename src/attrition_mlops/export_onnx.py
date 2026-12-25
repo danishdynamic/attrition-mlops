@@ -128,7 +128,7 @@ def export_and_gate(
         "val_roc_auc": candidate_auc,
         "parity_max_diff": round(max_diff, 8),
         "contract_hash": get_contract_hash(),
-        "onnx_path": str(champion_path),
+        "onnx_path": champion_path.as_posix(),
     }
     meta_path.write_text(json.dumps(meta, indent=2))
     return meta

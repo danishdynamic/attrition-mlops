@@ -1,0 +1,29 @@
+<div class="w-full space-y-3">
+  <span class="text-xs uppercase tracking-wider text-slate-400">Attrition Probability</span>
+  <div class="text-4xl font-extrabold {% if res.risk_level == 'High' %}text-rose-400{% elif res.risk_level == 'Medium' %}text-amber-400{% else %}text-emerald-400{% endif %}">
+    {{ (res.attrition_probability * 100) | round(1) }}%
+  </div>
+  <div class="inline-block px-3 py-1 rounded-full text-xs font-semibold {% if res.risk_level == 'High' %}bg-rose-500/20 text-rose-300{% elif res.risk_level == 'Medium' %}bg-amber-500/20 text-amber-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">
+    {{ res.risk_level }} Risk
+  </div>
+  <div class="pt-3 border-t border-slate-800 text-xs text-slate-400 space-y-1 font-mono">
+    <div>Latency: <span class="text-white">{{ res.latency_ms }} ms</span></div>
+    <div>Model: <span class="text-white">v{{ res.model_version }}</span></div>
+    <div>ID: <span class="text-white">{{ res.request_id[:8] }}...</span></div>
+  </div>
+</div>
+
+<!-- Out-of-band swap to update the SQLite logs table immediately -->
+<tbody id="logs-body" hx-swap-oob="true" class="divide-y divide-slate-800">
+  {% for row in logs %}
+  <tr>
+    <td class="py-2 font-mono text-slate-400">{{ row.request_id[:8] }}...</td>
+    <td class="py-2">{{ row.department }}</td>
+    <td class="py-2">{{ row.overtime_hours }}h</td>
+    <td class="py-2">{{ row.burnout_score }}</td>
+    <td class="py-2 font-semibold">{{ (row.probability * 100) | round(1) }}%</td>
+    <td class="py-2">{{ row.risk_level }}</td>
+    <td class="py-2 font-mono">{{ row.latency_ms }} ms</td>
+  </tr>
+  {% endfor %}
+</tbody>

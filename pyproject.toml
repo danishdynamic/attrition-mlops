@@ -46,3 +46,12 @@ dev = [
 
 [tool.dagster]
 module_name = "attrition_mlops.defs"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::UserWarning",
+]
+

@@ -1,0 +1,21 @@
+services:
+  litestar-api:
+    build: .
+    command: uvicorn attrition_mlops.api.app:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./src:/app/src
+      - ./data:/app/data
+      - ./models:/app/models
+
+  dagster:
+    build: .
+    command: dagster dev -h 0.0.0.0 -p 3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./reports:/app/reports
+      - ./mlflow.db:/app/mlflow.db

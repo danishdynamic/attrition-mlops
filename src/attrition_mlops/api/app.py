@@ -3,14 +3,18 @@ import pathlib
 import sqlite3
 import time
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
+import os
 
 import numpy as np
 import onnxruntime as ort
 from litestar import Litestar, get, post
 from litestar.contrib.jinja import JinjaTemplateEngine
+from litestar.enums import RequestEncodingType
 from litestar.openapi.config import OpenAPIConfig
 from litestar.openapi.plugins import ScalarRenderPlugin, SwaggerRenderPlugin
+from litestar.params import Body
+from litestar.response import Template
 from litestar.template.config import TemplateConfig
 from pydantic import BaseModel, Field
 
@@ -18,8 +22,8 @@ from attrition_mlops.contract import NUMERIC
 from attrition_mlops.export_onnx import get_contract_hash
 from attrition_mlops.train import CATEGORICAL_COLS
 
-MODEL_DIR = pathlib.Path("models")
-DB_PATH = pathlib.Path("data/predictions.db")
+MODEL_DIR = pathlib.Path(os.getenv("MODEL_DIR", "models"))
+DB_PATH = pathlib.Path(os.getenv("PREDICTIONS_DB_PATH", "data/predictions.db"))
 TEMPLATES_DIR = pathlib.Path(__file__).parent / "templates"
 
 
@@ -117,10 +121,20 @@ def log_prediction(record: dict) -> None:
         )
 
 
+def fetch_logs(limit: int = 10) -> list[dict]:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM prediction_logs ORDER BY timestamp DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def load_champion():
     meta = json.loads((MODEL_DIR / "champion_meta.json").read_text())
+    onnx_path = meta["onnx_path"].replace("\\", "/")
     session = ort.InferenceSession(
-        meta["onnx_path"], providers=["CPUExecutionProvider"]
+        onnx_path, providers=["CPUExecutionProvider"]
     )
     return session, meta
 
@@ -170,6 +184,27 @@ def run_inference(features: EmployeeFeatures) -> PredictionResponse:
     )
 
 
+@get("/")
+async def index() -> Template:
+    return Template(
+        template_name="index.html",
+        context={"meta": CHAMPION_META, "logs": fetch_logs(10)},
+    )
+
+
+@post("/ui/predict")
+async def ui_predict(
+    data: Annotated[dict, Body(media_type=RequestEncodingType.URL_ENCODED)],
+) -> Template:
+    data["uses_ai_tools_at_work"] = "uses_ai_tools_at_work" in data
+    features = EmployeeFeatures(**data)
+    res = run_inference(features)
+    return Template(
+        template_name="partials/result.html",
+        context={"res": res, "logs": fetch_logs(10)},
+    )
+
+
 @get("/health")
 async def health() -> dict:
     current_hash = get_contract_hash()
@@ -193,16 +228,11 @@ async def predict(data: EmployeeFeatures) -> PredictionResponse:
 
 @get("/logs")
 async def recent_logs(limit: int = 10) -> list[dict]:
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            "SELECT * FROM prediction_logs ORDER BY timestamp DESC LIMIT ?", (limit,)
-        ).fetchall()
-    return [dict(r) for r in rows]
+    return fetch_logs(limit)
 
 
 app = Litestar(
-    route_handlers=[health, model_info, predict, recent_logs],
+    route_handlers=[index, ui_predict, health, model_info, predict, recent_logs],
     template_config=TemplateConfig(
         directory=TEMPLATES_DIR,
         engine=JinjaTemplateEngine,

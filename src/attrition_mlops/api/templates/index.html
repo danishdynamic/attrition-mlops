@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AttritionOps — MLOps Inference Dashboard</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --indigo: #6366f1;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 2rem 1.5rem; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 1.25rem; margin-bottom: 1.75rem;
+    }
+    h1 { margin: 0; font-size: 1.6rem; }
+    .subtitle { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.875rem; }
+    .badges { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.78rem; }
+    .badge {
+      padding: 0.35rem 0.75rem; border-radius: 999px; background: #1e293b;
+      border: 1px solid var(--border); font-family: monospace;
+    }
+    .badge-green {
+      background: rgba(16, 185, 129, 0.12); color: #34d399;
+      border-color: rgba(16, 185, 129, 0.3); font-family: inherit; font-weight: 600;
+    }
+    .btn-docs {
+      padding: 0.4rem 0.85rem; border-radius: 0.5rem; background: var(--indigo);
+      color: white; text-decoration: none; font-weight: 600;
+    }
+    .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem; margin-bottom: 1.75rem; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 0.75rem; padding: 1.5rem;
+    }
+    .card h2 { margin: 0 0 1rem; font-size: 1.1rem; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    @media (max-width: 540px) { .form-grid { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.3rem; }
+    input[type="number"], select {
+      width: 100%; padding: 0.5rem 0.7rem; border-radius: 0.45rem;
+      background: #1f2937; border: 1px solid #374151; color: var(--text); font-size: 0.9rem;
+    }
+    .form-footer {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border);
+    }
+    .checkbox-label {
+      display: flex; align-items: center; gap: 0.5rem;
+      font-size: 0.875rem; color: var(--text); margin: 0; cursor: pointer;
+    }
+    button[type="submit"] {
+      padding: 0.6rem 1.2rem; border: none; border-radius: 0.5rem;
+      background: var(--accent); color: #052e16; font-weight: 700; cursor: pointer; font-size: 0.9rem;
+    }
+    button[type="submit"]:hover { background: var(--accent-hover); color: white; }
+    #prediction-panel {
+      display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+    }
+    .prob-value { font-size: 2.75rem; font-weight: 800; margin: 0.25rem 0; }
+    .risk-pill { padding: 0.25rem 0.8rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; margin-bottom: 1rem; }
+    .risk-High { color: #fb7185; } .pill-High { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
+    .risk-Medium { color: #fbbf24; } .pill-Medium { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .risk-Low { color: #34d399; } .pill-Low { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+    .meta-list {
+      width: 100%; border-top: 1px solid var(--border); padding-top: 0.75rem;
+      font-size: 0.8rem; color: var(--muted); font-family: monospace;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th { text-align: left; color: var(--muted); padding-bottom: 0.6rem; border-bottom: 1px solid var(--border); }
+    td { padding: 0.6rem 0; border-bottom: 1px solid #1a2234; }
+    .mono { font-family: monospace; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>AttritionOps</h1>
+        <p class="subtitle">ONNX Runtime Inference &amp; Drift-Monitored MLOps Pipeline</p>
+      </div>
+      <div class="badges">
+        <span class="badge badge-green">Champion v{{ meta.version }} (AUC {{ meta.val_roc_auc }})</span>
+        <span class="badge">Contract: {{ meta.contract_hash }}</span>
+        <a href="/schema" target="_blank" class="btn-docs">API Docs</a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <form id="predict-form" class="card">
+        <h2>Employee Risk Simulator</h2>
+        <div class="form-grid">
+          <div>
+            <label>Department</label>
+            <select name="department">
+              <option>Engineering</option>
+              <option>Sales</option>
+              <option>Customer Support</option>
+              <option>Finance</option>
+              <option>Human Resources</option>
+              <option>Marketing</option>
+              <option>Operations</option>
+              <option>Research &amp; Development</option>
+            </select>
+          </div>
+          <div>
+            <label>Work Mode</label>
+            <select name="work_mode">
+              <option>Hybrid</option>
+              <option>Remote</option>
+              <option>Onsite</option>
+            </select>
+          </div>
+          <div>
+            <label>Overtime Hours / Week (0-80)</label>
+            <input type="number" step="0.5" name="overtime_hours_per_week" value="18.0" required />
+          </div>
+          <div>
+            <label>Burnout Score (1-10)</label>
+            <input type="number" step="0.1" name="burnout_score" value="7.5" required />
+          </div>
+          <div>
+            <label>Work-Life Balance (1-10)</label>
+            <input type="number" step="0.1" name="work_life_balance_score" value="4.0" required />
+          </div>
+          <div>
+            <label>Manager Support (1-10)</label>
+            <input type="number" step="0.1" name="manager_support_score" value="4.5" required />
+          </div>
+          <div>
+            <label>Monthly Income ($)</label>
+            <input type="number" name="monthly_income" value="5200" required />
+          </div>
+          <div>
+            <label>Years at Company</label>
+            <input type="number" step="0.5" name="years_at_company" value="2.5" required />
+          </div>
+        </div>
+        <div class="form-footer">
+          <label class="checkbox-label">
+            <input type="checkbox" name="uses_ai_tools_at_work" checked />
+            Uses AI Tools at Work
+          </label>
+          <button type="submit">Run ONNX Prediction</button>
+        </div>
+      </form>
+
+      <div id="prediction-panel" class="card">
+        <p class="subtitle">Adjust employee parameters and click <strong>Run ONNX Prediction</strong> to score risk in real time.</p>
+      </div>
+    </div>
+
+    <section class="card">
+      <h2>Recent Inference Logs (SQLite)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Request ID</th>
+            <th>Department</th>
+            <th>Overtime</th>
+            <th>Burnout</th>
+            <th>Probability</th>
+            <th>Risk</th>
+            <th>Latency</th>
+          </tr>
+        </thead>
+        <tbody id="logs-body">
+          {% for row in logs %}
+          <tr>
+            <td class="mono">{{ row.request_id[:8] }}...</td>
+            <td>{{ row.department }}</td>
+            <td>{{ row.overtime_hours }}h</td>
+            <td>{{ row.burnout_score }}</td>
+            <td><strong>{{ (row.probability * 100) | round(1) }}%</strong></td>
+            <td>{{ row.risk_level }}</td>
+            <td class="mono">{{ row.latency_ms }} ms</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    function makeCell(text, className, isStrong) {
+      const td = document.createElement("td");
+      if (className) td.className = className;
+      if (isStrong) {
+        const strong = document.createElement("strong");
+        strong.textContent = text;
+        td.appendChild(strong);
+      } else {
+        td.textContent = text;
+      }
+      return td;
+    }
+
+    function renderPrediction(data) {
+      const panel = document.getElementById("prediction-panel");
+      panel.replaceChildren();
+
+      const label = document.createElement("span");
+      label.className = "subtitle";
+      label.textContent = "ATTRITION PROBABILITY";
+
+      const prob = document.createElement("div");
+      prob.className = "prob-value risk-" + data.risk_level;
+      prob.textContent = (data.attrition_probability * 100).toFixed(1) + "%";
+
+      const pill = document.createElement("span");
+      pill.className = "risk-pill pill-" + data.risk_level;
+      pill.textContent = data.risk_level + " Risk";
+
+      const meta = document.createElement("div");
+      meta.className = "meta-list";
+      [
+        ["Latency: ", data.latency_ms + " ms"],
+        ["Model: ", "v" + data.model_version],
+        ["ID: ", data.request_id.slice(0, 8) + "..."],
+      ].forEach(([k, v]) => {
+        const row = document.createElement("div");
+        row.textContent = k;
+        const strong = document.createElement("strong");
+        strong.textContent = v;
+        row.appendChild(strong);
+        meta.appendChild(row);
+      });
+
+      panel.append(label, prob, pill, meta);
+    }
+
+    function renderLogs(logs) {
+      const tbody = document.getElementById("logs-body");
+      tbody.replaceChildren();
+      logs.forEach((r) => {
+        const tr = document.createElement("tr");
+        tr.append(
+          makeCell(r.request_id.slice(0, 8) + "...", "mono", false),
+          makeCell(r.department, "", false),
+          makeCell(r.overtime_hours + "h", "", false),
+          makeCell(String(r.burnout_score), "", false),
+          makeCell((r.probability * 100).toFixed(1) + "%", "", true),
+          makeCell(r.risk_level, "", false),
+          makeCell(r.latency_ms + " ms", "mono", false)
+        );
+        tbody.appendChild(tr);
+      });
+    }
+
+    document.getElementById("predict-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const payload = {
+        department: fd.get("department"),
+        work_mode: fd.get("work_mode"),
+        overtime_hours_per_week: parseFloat(fd.get("overtime_hours_per_week")),
+        burnout_score: parseFloat(fd.get("burnout_score")),
+        work_life_balance_score: parseFloat(fd.get("work_life_balance_score")),
+        manager_support_score: parseFloat(fd.get("manager_support_score")),
+        monthly_income: parseFloat(fd.get("monthly_income")),
+        years_at_company: parseFloat(fd.get("years_at_company")),
+        uses_ai_tools_at_work: fd.get("uses_ai_tools_at_work") === "on",
+      };
+
+      const res = await fetch("/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      renderPrediction(data);
+
+      const logsRes = await fetch("/logs?limit=10");
+      if (!logsRes.ok) return;
+      const logs = await logsRes.json();
+      renderLogs(logs);
+    });
+  </script>
+</body>
+</html>
