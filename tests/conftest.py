@@ -1,5 +1,7 @@
 import pytest
+
 import attrition_mlops.api.app as api_module
+
 
 @pytest.fixture(autouse=True)
 def isolate_test_db(tmp_path, monkeypatch):

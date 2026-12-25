@@ -1,10 +1,10 @@
 import json
+import os
 import pathlib
 import sqlite3
 import time
 import uuid
 from typing import Annotated, Literal
-import os
 
 import numpy as np
 import onnxruntime as ort
