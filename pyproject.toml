@@ -11,10 +11,16 @@ dependencies = [
     "dagster>=1.13.35",
     "dagster-webserver>=1.13.35",
     "evidently>=0.7.23",
+    "lightgbm>=4.7.0",
+    "mlflow>=2.18,<3",
     "pandas>=2.2,<3",
     "pandera[pandas]>=0.37.1",
-    "pyarrow>=27.0.0",
+    "protobuf>=4.25,<6",
+    "pyarrow>=15,<20",
+    "scikit-learn>=1.10.0",
     "scipy>=1.18.1",
+    "setuptools<81",
+    "sqlalchemy>=2.0,<2.1",
 ]
 
 [project.scripts]

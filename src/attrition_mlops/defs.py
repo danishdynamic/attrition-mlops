@@ -15,6 +15,7 @@ from dagster import (
 
 from attrition_mlops.contract import validate
 from attrition_mlops.drift import evaluate_numeric_drift, save_evidently_report
+from attrition_mlops.train import train_and_log
 
 monthly_partitions = StaticPartitionsDefinition([f"2026-{m:02d}" for m in range(1, 13)])
 
@@ -54,9 +55,7 @@ def validated_batch(
     context: AssetExecutionContext, raw_batch: pd.DataFrame
 ) -> pd.DataFrame:
     """Enforces schema contract and writes clean Silver parquet data."""
-    clean_df = validate(
-        raw_batch
-    )  # Raises SchemaErrors on 2026-12 and stops downstream
+    clean_df = validate(raw_batch)
     silver_path = pathlib.Path(f"data/silver/{context.partition_key}.parquet")
     silver_path.parent.mkdir(parents=True, exist_ok=True)
     clean_df.to_parquet(silver_path, index=False)
@@ -90,7 +89,7 @@ def drift_report(context: AssetExecutionContext, validated_batch: pd.DataFrame) 
 def check_batch_drift(
     context: AssetCheckExecutionContext, drift_report: dict
 ) -> AssetCheckResult:
-    """Raises a Dagster warning if any numeric feature exceeds PSI > 0.15."""
+    """Raises a Dagster warning if any numeric feature exceeds PSI > 0.05."""
     drifted = drift_report["drifted_features"]
     max_psi = drift_report["max_psi"]
     passed = len(drifted) == 0
@@ -108,7 +107,15 @@ def check_batch_drift(
     )
 
 
+@asset
+def trained_model(context: AssetExecutionContext) -> dict:
+    """Trains time-ordered LightGBM model (01-07 train, 08-09 val) and registers in MLflow."""
+    result = train_and_log(n_estimators=200, learning_rate=0.05, num_leaves=31)
+    context.log.info(f"Logged MLflow run {result['run_id']}: {result['metrics']}")
+    return result
+
+
 defs = Definitions(
-    assets=[raw_batch, validated_batch, drift_report],
+    assets=[raw_batch, validated_batch, drift_report, trained_model],
     asset_checks=[check_raw_batch_contract, check_batch_drift],
 )
